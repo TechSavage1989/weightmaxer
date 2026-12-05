@@ -25,14 +25,19 @@ A named mutex keeps one copy running; a second start brings the first window for
    the cached body. 404 means no release yet. 403/429 with rate-limit headers or
    `Retry-After` pause checks; fewer than five remaining requests pause automatic
    checks until the reset. Drafts, prereleases, bad tags and missing assets are
-   errors, never "up to date".
+   errors, never "up to date". The feed is still requested from `TechSavage1989`;
+   after the repository moves to the `TechSavageWorks` organization GitHub answers
+   with a 301 to `/repositories/<id>/releases/latest` on the same host, which the
+   client follows (redirects keep the HTTPS and host checks).
 2. **Schedule** (`update.Scheduler`): check at startup, every 5 minutes while the
    window is visible and not minimized, on focus return after 2 minutes, and on
    "Check now" (60-second cooldown). One check at a time. Failures back off
    10, 20, 40, then 60 minutes. Focus is detected by polling the foreground window
    once a second.
 3. **Download** (user action): asset URLs must be exactly
-   `https://github.com/TechSavage1989/weightmaxer/releases/download/v<version>/<name>`.
+   `https://github.com/<owner>/weightmaxer/releases/download/v<version>/<name>`, where
+   `<owner>` is one of `update.Owners` (`TechSavage1989` or `TechSavageWorks`, exact
+   case). "Read more" opens `html_url` only under `https://github.com/<owner>/weightmaxer/releases/`.
    Every request and redirect must be HTTPS to an allowlisted GitHub host. The
    zip's SHA-256 must match `SHA256SUMS.txt` and GitHub's asset digest when
    present; the size must match the release. Files go to `%LOCALAPPDATA%\Weightmaxer\updates\`.

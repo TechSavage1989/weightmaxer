@@ -64,6 +64,13 @@ node tests/browser/screenshots.cjs                        # recapture docs/image
 - Legacy release asset names, `Weightmaxer.exe` inside the compatibility zip, the identity marker
   format (`internal/version`) and the API path are an update contract with every
   installed copy. Changing them breaks updates for existing users.
+- Repository move (from 1.3.1): the repository is due to move from the `TechSavage1989`
+  account to the `TechSavageWorks` organization. `update.Owners` accepts both owners for
+  download addresses and release pages; the feed URL stays on `TechSavage1989` (GitHub
+  redirects it after the move). Don't remove the old owner or switch the feed until every
+  supported installed version accepts the new owner. CI uses `$GITHUB_REPOSITORY`, so it
+  needs no change after the move. Copies older than 1.3.1 only accept `TechSavage1989`
+  download addresses and won't update after the move.
 - Owner's standing instruction (2026-11-07): permission to merge and release is always
   granted. Push work to a short-lived branch, open the pull request, merge it once every
   required check is green, and let CI publish the release when `VERSION` changed, then

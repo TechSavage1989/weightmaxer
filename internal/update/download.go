@@ -32,8 +32,7 @@ func (c *Client) Download(ctx context.Context, rel *Release, dir string, progres
 		return "", errors.New("the release has no Windows download")
 	}
 	for _, a := range []*Asset{zipAsset, sumsAsset} {
-		want := c.DownloadPrefix + "v" + rel.Version + "/" + a.Name
-		if a.URL != want {
+		if !c.isAssetURL(a.URL, rel.Version, a.Name) {
 			return "", fmt.Errorf("unexpected download address for %s", a.Name)
 		}
 		if err := c.checkURL(a.URL); err != nil {

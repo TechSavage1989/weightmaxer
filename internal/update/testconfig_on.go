@@ -23,8 +23,8 @@ func applyTestOverrides(c *Config) {
 		return
 	}
 	c.APIBase = strings.TrimSuffix(api, "/")
-	c.DownloadPrefix = c.APIBase + "/download/"
-	c.ReleasesPage = c.APIBase + "/releases/"
+	c.DownloadPrefixes = []string{c.APIBase + "/download/"}
+	c.ReleasesPages = []string{c.APIBase + "/releases/"}
 	c.AllowedHosts = map[string]bool{strings.ToLower(u.Hostname()): true}
 	if pemPath := os.Getenv("WEIGHTMAXER_TEST_CA"); pemPath != "" {
 		if pem, err := os.ReadFile(pemPath); err == nil {

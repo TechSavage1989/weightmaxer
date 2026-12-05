@@ -4,7 +4,7 @@ Read [`AGENTS.md`](AGENTS.md) first. This file records the current state for the
 
 ## Current state
 
-- **Version:** 1.3.0, from `VERSION` (1.0.0 was the first release).
+- **Version:** 1.3.1, from `VERSION` (1.0.0 was the first release).
 - **Repository and update feed:** `TechSavage1989/weightmaxer` (public). Source and
   releases live here; installed copies read
   `https://api.github.com/repos/TechSavage1989/weightmaxer/releases/latest`.
@@ -174,3 +174,21 @@ Read [`AGENTS.md`](AGENTS.md) first. This file records the current state for the
 - CI checks both Windows packages, the primary executable window, existing updater paths,
   browser/phone layouts, the built website and published downloads. Real README captures
   are produced by the screenshot script with fictional data.
+
+### 2026-12-05: 1.3.1 (bridge for the move to TechSavageWorks)
+
+- Requested: keep updates working when the repository moves from the `TechSavage1989`
+  account to the `TechSavageWorks` organization (same repository name).
+- Delivered: `update.Owners` lists both owners; download addresses and the "Read more"
+  link are accepted under either, with HTTPS, the host allowlist, sizes, SHA-256 and
+  the executable checks unchanged. The feed still asks `TechSavage1989`; the API's
+  redirect to `/repositories/<id>/...` stays on `api.github.com` and is followed.
+  Tests cover the old owner, the new owner, the redirect and a rejected third owner.
+- Not changed: identity marker, AppId, module path, release asset names, feed URL,
+  website deployment and custom domain (left for the owner). The domain's DNS CNAME
+  points at `techsavage1989.github.io`; after the move, check Settings › Pages still
+  shows the custom domain with HTTPS, and plan to point the CNAME at
+  `techsavageworks.github.io` (and verify the domain for the organization if it was
+  verified on the user account).
+- Copies older than 1.3.1 accept only `TechSavage1989` download addresses, so they stop
+  updating after the move; users should be on 1.3.1 first.

@@ -200,7 +200,7 @@ func (a *app) bind() {
 		a.mu.Lock()
 		rel := a.release
 		a.mu.Unlock()
-		if rel != nil && strings.HasPrefix(rel.HTMLURL, a.client.ReleasesPage) {
+		if rel != nil && a.client.IsReleasesPage(rel.HTMLURL) {
 			_ = windows.ShellExecute(0, ptr("open"), ptr(rel.HTMLURL), nil, nil, windows.SW_SHOWNORMAL)
 		}
 	}))
