@@ -171,13 +171,13 @@ func TestDownloadRejectsTampering(t *testing.T) {
 		"hash mismatch": func(f *feed) {
 			bad := append([]byte{}, good...)
 			bad[len(bad)/2] ^= 0xff
-			f.files["/download/v1.1.0/"+AssetName] = bad
+			f.files[f.path("1.1.0", AssetName)] = bad
 		},
 		"digest mismatch": func(f *feed) {
 			f.release["assets"].([]any)[0].(map[string]any)["digest"] = "sha256:" + strings.Repeat("0", 64)
 		},
 		"foreign host": func(f *feed) {
-			f.release["assets"].([]any)[0].(map[string]any)["browser_download_url"] = "https://evil.example.com/download/v1.1.0/" + AssetName
+			f.release["assets"].([]any)[0].(map[string]any)["browser_download_url"] = "https://evil.example.com/TechSavage1989/weightmaxer/releases/download/v1.1.0/" + AssetName
 		},
 		"plain http": func(f *feed) {
 			u := f.release["assets"].([]any)[0].(map[string]any)["browser_download_url"].(string)
@@ -186,8 +186,12 @@ func TestDownloadRejectsTampering(t *testing.T) {
 		"wrong size": func(f *feed) {
 			f.release["assets"].([]any)[0].(map[string]any)["size"] = len(good) + 10
 		},
+		"another owner": func(f *feed) {
+			f.owner = "evil"
+			f.publish("1.1.0", good, true)
+		},
 		"no checksum entry": func(f *feed) {
-			f.files["/download/v1.1.0/"+SumsName] = []byte(sha(good) + "  other.zip\n")
+			f.files[f.path("1.1.0", SumsName)] = []byte(sha(good) + "  other.zip\n")
 		},
 	}
 	for name, mutate := range cases {
@@ -323,5 +327,112 @@ func TestKeepOneBackup(t *testing.T) {
 	left, _ := os.ReadDir(bdir)
 	if len(left) != 1 || filepath.Base(p) != "Weightmaxer-1.1.0.exe" {
 		t.Fatalf("backups = %v", left)
+	}
+}
+
+// The repository is moving from TechSavage1989 to the TechSavageWorks
+// organization. Updates must keep working before and after the transfer, when
+// the old API address redirects to /repositories/<id>/... and the release
+// names the new owner, while any other owner is still refused.
+func TestOrgMoveBridge(t *testing.T) {
+	exe := probeExe(t, "1.1.0")
+	good := makeZip(t, map[string][]byte{ExeName: exe})
+	cases := []struct {
+		name, owner string
+		moved, ok   bool
+	}{
+		{"before the move", "TechSavage1989", false, true},
+		{"new owner named in the release", "TechSavageWorks", false, true},
+		{"after the move with API redirect", "TechSavageWorks", true, true},
+		{"old owner behind the redirect", "TechSavage1989", true, true},
+		{"another owner", "evil", true, false},
+		{"another owner without redirect", "evil", false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFeed(t)
+			f.owner, f.moved, f.etag = tc.owner, tc.moved, `"v1"`
+			f.publish("1.1.0", good, true)
+			c := f.client(t, "1.0.0")
+			r := c.Check(context.Background())
+			if r.Kind != KindAvailable || r.Release == nil || r.Release.Version != "1.1.0" {
+				t.Fatalf("check = %+v", r)
+			}
+			if got := c.IsReleasesPage(r.Release.HTMLURL); got != tc.ok {
+				t.Fatalf("IsReleasesPage(%s) = %v, want %v", r.Release.HTMLURL, got, tc.ok)
+			}
+			dir := t.TempDir()
+			zp, err := c.Download(context.Background(), r.Release, dir, nil)
+			if !tc.ok {
+				if err == nil || !strings.Contains(err.Error(), "unexpected download address") {
+					t.Fatalf("download from %s err = %v", tc.owner, err)
+				}
+				if left, _ := os.ReadDir(dir); len(left) != 0 {
+					t.Fatalf("left files behind: %v", left)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ExtractExe(zp, "1.1.0", filepath.Join(dir, "staging")); err != nil {
+				t.Fatal(err)
+			}
+			// The ETag still answers the repeat check after the redirect.
+			if r2 := c.Check(context.Background()); r2.Kind != KindAvailable || !r2.NotModified {
+				t.Fatalf("repeat check = %+v", r2)
+			}
+		})
+	}
+}
+
+func TestProductionAcceptsBothOwners(t *testing.T) {
+	c := Production("1.3.1")
+	if c.APIBase != "https://api.github.com" || c.Owner != "TechSavage1989" || c.Repo != "weightmaxer" {
+		t.Fatalf("feed moved early: %s %s/%s", c.APIBase, c.Owner, c.Repo)
+	}
+	for _, owner := range []string{"TechSavage1989", "TechSavageWorks"} {
+		u := "https://github.com/" + owner + "/weightmaxer/releases/download/v1.3.1/" + AssetName
+		if !c.isAssetURL(u, "1.3.1", AssetName) {
+			t.Errorf("refused %s", u)
+		}
+		if err := c.checkURL(u); err != nil {
+			t.Errorf("checkURL(%s) = %v", u, err)
+		}
+		if p := "https://github.com/" + owner + "/weightmaxer/releases/tag/v1.3.1"; !c.IsReleasesPage(p) {
+			t.Errorf("refused release page %s", p)
+		}
+	}
+	for _, u := range []string{
+		"https://github.com/evil/weightmaxer/releases/download/v1.3.1/" + AssetName,
+		"https://github.com/TechSavageWorks/weightmaxer-evil/releases/download/v1.3.1/" + AssetName,
+		"https://github.com/TechSavageWorks/other/releases/download/v1.3.1/" + AssetName,
+		"http://github.com/TechSavageWorks/weightmaxer/releases/download/v1.3.1/" + AssetName,
+		"https://evil.example.com/TechSavageWorks/weightmaxer/releases/download/v1.3.1/" + AssetName,
+		"https://github.com/TechSavageWorks/weightmaxer/releases/download/v1.3.2/" + AssetName,
+	} {
+		if c.isAssetURL(u, "1.3.1", AssetName) {
+			t.Errorf("accepted %s", u)
+		}
+	}
+	for _, p := range []string{
+		"https://github.com/evil/weightmaxer/releases/tag/v1.3.1",
+		"https://github.com/TechSavageWorks/weightmaxer-evil/releases/tag/v1.3.1",
+		"http://github.com/TechSavageWorks/weightmaxer/releases/tag/v1.3.1",
+		"https://evil.example.com/TechSavageWorks/weightmaxer/releases/tag/v1.3.1",
+	} {
+		if c.IsReleasesPage(p) {
+			t.Errorf("accepted release page %s", p)
+		}
+	}
+	// Redirect targets keep the host allowlist and HTTPS requirement, and allow
+	// the API's /repositories/<id>/... address a transferred repository redirects to.
+	if err := c.checkURL("https://api.github.com/repositories/123456789/releases/latest"); err != nil {
+		t.Errorf("API redirect refused: %v", err)
+	}
+	for _, u := range []string{"http://api.github.com/repositories/1/releases/latest", "https://evil.example.com/repositories/1/releases/latest"} {
+		if c.checkURL(u) == nil {
+			t.Errorf("accepted redirect to %s", u)
+		}
 	}
 }

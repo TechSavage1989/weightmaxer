@@ -68,9 +68,14 @@ func makeZip(t *testing.T, files map[string][]byte) []byte {
 
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
-// feed is a fake GitHub API plus release downloads over HTTPS.
+// feed is a fake GitHub API plus release downloads over HTTPS. The client
+// always asks for the TechSavage1989 feed; owner is the account the release
+// JSON names (as GitHub reports it after a transfer), and moved makes the API
+// answer like a transferred repository: a 301 to /repositories/<id>/....
 type feed struct {
 	srv      *httptest.Server
+	owner    string
+	moved    bool
 	mu       sync.Mutex
 	status   int
 	headers  map[string]string
@@ -82,11 +87,16 @@ type feed struct {
 }
 
 func newFeed(t *testing.T) *feed {
-	f := &feed{status: 200, files: map[string][]byte{}, headers: map[string]string{}}
+	f := &feed{owner: "TechSavage1989", status: 200, files: map[string][]byte{}, headers: map[string]string{}}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if r.URL.Path == "/repos/TechSavage1989/weightmaxer/releases/latest" {
+		const oldAPI, movedAPI = "/repos/TechSavage1989/weightmaxer/releases/latest", "/repositories/123456789/releases/latest"
+		if f.moved && r.URL.Path == oldAPI {
+			http.Redirect(w, r, f.srv.URL+movedAPI, http.StatusMovedPermanently)
+			return
+		}
+		if (!f.moved && r.URL.Path == oldAPI) || (f.moved && r.URL.Path == movedAPI) {
 			f.requests++
 			f.sawINM = append(f.sawINM, r.Header.Get("If-None-Match"))
 			for k, v := range f.headers {
@@ -123,8 +133,9 @@ func (f *feed) client(t *testing.T, current string) *Client {
 	return &Client{
 		Config: Config{
 			APIBase: f.srv.URL, Owner: "TechSavage1989", Repo: "weightmaxer",
-			DownloadPrefix: f.srv.URL + "/download/", ReleasesPage: f.srv.URL + "/releases/",
-			AllowedHosts: map[string]bool{u.Hostname(): true}, UserAgent: "test",
+			DownloadPrefixes: RepoURLs(f.srv.URL, "weightmaxer", "/releases/download/"),
+			ReleasesPages:    RepoURLs(f.srv.URL, "weightmaxer", "/releases/"),
+			AllowedHosts:     map[string]bool{u.Hostname(): true}, UserAgent: "test",
 			TLS: &tls.Config{RootCAs: pool},
 		},
 		Current:   current,
@@ -132,12 +143,16 @@ func (f *feed) client(t *testing.T, current string) *Client {
 	}
 }
 
+// path is where the feed serves release ver's download name.
+func (f *feed) path(ver, name string) string {
+	return "/" + f.owner + "/weightmaxer/releases/download/v" + ver + "/" + name
+}
+
 // publish sets up release ver with a zip containing exe.
 func (f *feed) publish(ver string, zipData []byte, digest bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	zp := "/download/v" + ver + "/" + AssetName
-	sp := "/download/v" + ver + "/" + SumsName
+	zp, sp := f.path(ver, AssetName), f.path(ver, SumsName)
 	sums := []byte(sha(zipData) + "  " + AssetName + "\n")
 	f.files[zp], f.files[sp] = zipData, sums
 	za := map[string]any{"name": AssetName, "browser_download_url": f.srv.URL + zp, "size": len(zipData)}
@@ -145,7 +160,7 @@ func (f *feed) publish(ver string, zipData []byte, digest bool) {
 		za["digest"] = "sha256:" + sha(zipData)
 	}
 	f.release = map[string]any{
-		"tag_name": "v" + ver, "name": "Weightmaxer " + ver, "html_url": f.srv.URL + "/releases/tag/v" + ver,
+		"tag_name": "v" + ver, "name": "Weightmaxer " + ver, "html_url": f.srv.URL + "/" + f.owner + "/weightmaxer/releases/tag/v" + ver,
 		"body": "## What's new\n- Faster charts\n- Fixed the log", "assets": []any{za,
 			map[string]any{"name": SumsName, "browser_download_url": f.srv.URL + sp, "size": len(sums)}},
 	}
